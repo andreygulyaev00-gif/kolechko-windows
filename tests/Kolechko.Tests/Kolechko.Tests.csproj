@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Kolechko/Kolechko.csproj" />
+    <PackageReference Include="Avalonia.Headless" Version="11.3.23" />
+    <Compile Include="../../src/Kolechko/IRingBackend.cs;../../src/Kolechko/RingController.cs;../../src/Kolechko/RingSettings.cs;../../src/Kolechko/RingReports.cs;../../src/Kolechko/KolechkoUpdates.cs" />
+  </ItemGroup>
+</Project>

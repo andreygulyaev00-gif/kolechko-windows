@@ -1,0 +1,71 @@
+name: Windows
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@d4c94342e560b34958eacfc5d055d21461ed1c5d # v5.0.0
+        with:
+          global-json-file: global.json
+      - run: dotnet restore tests/Kolechko.Tests --locked-mode
+      - run: dotnet run --project tests/Kolechko.Tests -c Release --no-restore
+      - run: ./packaging/build.ps1
+      - name: Install, open the application, and uninstall
+        shell: pwsh
+        run: |
+          $path = Join-Path $env:RUNNER_TEMP "Kolechko-install-smoke"
+          $switches = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-')
+          $result = Start-Process 'artifacts/Kolechko-Windows-x64-Setup.exe' -ArgumentList ($switches + "/DIR=`"$path`"") -Wait -PassThru
+          if ($result.ExitCode -ne 0 -or !(Test-Path "$path/Kolechko.exe")) { throw "Installation failed" }
+          $app = Start-Process "$path/Kolechko.exe" -PassThru
+          $until = [DateTime]::UtcNow.AddSeconds(30)
+          do {
+            Start-Sleep -Milliseconds 250
+            $app.Refresh()
+          } until ($app.HasExited -or $app.MainWindowTitle -eq 'Колечко' -or [DateTime]::UtcNow -ge $until)
+          if ($app.HasExited -or $app.MainWindowTitle -ne 'Колечко') { throw "Installed application did not open its window" }
+          if (!$app.CloseMainWindow() -or !$app.WaitForExit(10000)) { throw "Installed application did not close" }
+          $result = Start-Process "$path/unins000.exe" -ArgumentList $switches -Wait -PassThru
+          if ($result.ExitCode -ne 0 -or (Test-Path "$path/Kolechko.exe")) { throw "Uninstall failed" }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: windows-x64
+          path: |
+            artifacts/Kolechko-Windows-x64-Setup.exe
+            artifacts/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: windows-x64
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum --check SHA256SUMS
+          flags=()
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then flags+=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" Kolechko-Windows-x64-Setup.exe SHA256SUMS \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes \
+            --title "Колечко $GITHUB_REF_NAME" "${flags[@]}"

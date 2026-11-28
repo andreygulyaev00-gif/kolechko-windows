@@ -1,0 +1,17 @@
+name: Ошибка
+description: Сообщить об ошибке в «Колечке» для Windows
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Версия «Колечка» и ОС
+      placeholder: Версия приложения, версия системы и архитектура
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Что произошло?
+      description: Укажите шаги, ожидаемый и фактический результат. Если проблема связана с кольцом, укажите кнопку или направление прокрутки.
+    validations:
+      required: true
