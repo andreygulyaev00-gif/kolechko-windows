@@ -9,6 +9,6 @@
   <ItemGroup>
     <ProjectReference Include="../../src/Kolechko/Kolechko.csproj" />
     <PackageReference Include="Avalonia.Headless" Version="11.3.23" />
-    <Compile Include="../../src/Kolechko/IRingBackend.cs;../../src/Kolechko/RingController.cs;../../src/Kolechko/RingSettings.cs;../../src/Kolechko/RingReports.cs;../../src/Kolechko/KolechkoUpdates.cs" />
+    <Compile Include="../../src/Kolechko/IRingBackend.cs;../../src/Kolechko/RingController.cs;../../src/Kolechko/RingSettings.cs;../../src/Kolechko/RingReports.cs;../../src/Kolechko/KolechkoUpdates.cs;../../src/Kolechko/InstallerDownload.cs" />
   </ItemGroup>
 </Project>

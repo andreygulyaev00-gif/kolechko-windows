@@ -7,7 +7,11 @@ using System.Text.RegularExpressions;
 
 namespace Kolechko;
 
-internal sealed record KolechkoUpdate(Version Version, Uri Installer);
+internal sealed record KolechkoUpdate(Version Version, Uri Installer, string? Sha256 = null, long Size = 0)
+{
+    public bool CanDownload => Size is > 0 and <= 512L * 1024 * 1024 &&
+        Sha256 is { Length: 64 } && Sha256.All(Uri.IsHexDigit);
+}
 
 internal static class KolechkoUpdates
 {
@@ -25,7 +29,8 @@ internal static class KolechkoUpdates
     private sealed record Asset(
         [property: JsonPropertyName("name")] string? Name,
         [property: JsonPropertyName("state")] string? State,
-        [property: JsonPropertyName("size")] long Size);
+        [property: JsonPropertyName("size")] long Size,
+        [property: JsonPropertyName("digest")] string? Digest);
 
     internal static Task<KolechkoUpdate?> CheckAsync(CancellationToken cancellation)
     {
@@ -64,11 +69,14 @@ internal static class KolechkoUpdates
                 return null;
             var installedStable = new Version(installed.Major, installed.Minor, Math.Max(installed.Build, 0));
             if (version < installedStable || (version == installedStable && !installedIsPrerelease)) return null;
-            if (release.Assets?.Any(a => a?.Name == installerName && a.State == "uploaded" && a.Size > 0) != true)
-                return null;
+            var asset = release.Assets?.FirstOrDefault(a => a?.Name == installerName && a.State == "uploaded" && a.Size > 0);
+            if (asset == null) return null;
 
             // Build the URL from our repository and known installer name, not URLs in release metadata.
-            return new(version, new Uri($"https://github.com/{repo}/releases/download/{release.Tag}/{installerName}"));
+            var uri = new Uri($"https://github.com/{repo}/releases/download/{release.Tag}/{installerName}");
+            string? digest = asset.Digest?.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase) == true
+                ? asset.Digest[7..] : null;
+            return new(version, uri, digest, asset.Size);
         }
         catch (Exception error) when (error is HttpRequestException or IOException or JsonException or OperationCanceledException)
         {

@@ -22,11 +22,12 @@ internal static class UpdateSmoke
 
     public static void Check()
     {
-        string Json(string tag, string name = Asset, bool prerelease = false, bool draft = false, string state = "uploaded") =>
+        string Json(string tag, string name = Asset, bool prerelease = false, bool draft = false, string state = "uploaded",
+            string? digest = null) =>
             JsonSerializer.Serialize(new
             {
                 tag_name = tag, draft, prerelease,
-                assets = new[] { new { name, state, size = 120, browser_download_url = "https://example.invalid/misdirected" } }
+                assets = new[] { new { name, state, size = 120, digest, browser_download_url = "https://example.invalid/misdirected" } }
             });
         KolechkoUpdate? Read(string json, HttpStatusCode status = HttpStatusCode.OK, CancellationToken cancel = default, bool installedBeta = false)
         {
@@ -35,6 +36,9 @@ internal static class UpdateSmoke
         }
 
         var update = Read(Json("v0.10.0"));
+        if (update?.CanDownload != false || Read(Json("v0.10.0", digest: "bogus"))?.CanDownload != false ||
+            Read(Json("v0.10.0", digest: "sha256:" + new string('f', 64)))?.CanDownload != true)
+            throw new InvalidOperationException("Only a SHA-256 digest enables verified in-app downloads.");
         if (Read(Json("v0.2.0"), installedBeta: true) == null)
             throw new InvalidOperationException("A prerelease should offer its stable successor.");
         if (update?.Version.ToString() != "0.10.0" ||
@@ -47,5 +51,6 @@ internal static class UpdateSmoke
         if (Read(Json("v2.0.0"), HttpStatusCode.NotFound) != null ||
             Read(Json("v2.0.0"), cancel: new CancellationToken(true)) != null)
             throw new InvalidOperationException("Missing or cancelled checks must be silent.");
+        Task.Run(() => InstallerDownloadSmoke.CheckAsync(Asset)).GetAwaiter().GetResult();
     }
 }

@@ -65,6 +65,8 @@ public sealed class MainWindow : Window
     public MainWindow()
     {
         Title = "Колечко";
+        using (var icon = AssetLoader.Open(new Uri("avares://Kolechko/Assets/logo.png")))
+            Icon = new WindowIcon(icon);
         Width = 680;
         Height = 664;
         MinWidth = 580;
@@ -166,14 +168,92 @@ public sealed class MainWindow : Window
     {
         var content = new StackPanel { Spacing = 6 };
         content.Children.Add(Label($"Доступна версия {update.Version}", 16, FontWeight.SemiBold));
-        var hint = Label("Браузер скачает установщик с GitHub. Откройте его, чтобы завершить обновление.", 14);
+        var hint = Label(update.CanDownload
+            ? "Можно скачать обновление и проверить файл перед установкой."
+            : "Скачайте установщик с GitHub через браузер.", 14);
         content.Children.Add(hint);
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        var download = new Button { Content = "Обновить" };
+        var download = new Button { Content = "Обновить", IsVisible = update.CanDownload };
+        var install = new Button { Content = "Открыть установщик", IsVisible = false };
+        var browser = new Button { Content = "Скачать в браузере", IsVisible = !update.CanDownload };
         var later = new Button { Content = "Позже" };
+        CancellationTokenSource? transfer = null;
+        string? verifiedFile = null;
+        Closed += (_, _) => transfer?.Cancel();
         download.Click += async (_, _) =>
         {
+            if (transfer != null) return;
+            using var request = new CancellationTokenSource();
+            transfer = request;
             download.IsEnabled = false;
+            later.Content = "Отменить";
+            browser.IsVisible = false;
+            hint.Text = "Подключение к GitHub…";
+            var progress = new Progress<int>(percent =>
+            {
+                if (transfer == request) hint.Text = $"Скачивание обновления · {percent}%";
+            });
+            try
+            {
+                verifiedFile = await InstallerDownload.FetchAsync(update, progress, request.Token);
+                if (request.IsCancellationRequested) return;
+                hint.Text = "Установщик скачан. Контрольная сумма совпала.";
+                download.IsVisible = false;
+                install.IsVisible = true;
+            }
+            catch (OperationCanceledException) when (request.IsCancellationRequested)
+            {
+                hint.Text = "Скачивание отменено.";
+            }
+            catch (Exception error) when (error is HttpRequestException or IOException or
+                UnauthorizedAccessException or OperationCanceledException or System.Security.Cryptography.CryptographicException or InvalidDataException)
+            {
+                hint.Text = "Не удалось скачать или проверить установщик. Повторите попытку или откройте GitHub.";
+                browser.IsVisible = true;
+            }
+            finally
+            {
+                transfer = null;
+                download.IsEnabled = true;
+                later.Content = "Позже";
+            }
+        };
+        install.Click += async (_, _) =>
+        {
+            if (verifiedFile == null || transfer != null) return;
+            using var request = new CancellationTokenSource();
+            transfer = request;
+            install.IsEnabled = false;
+            later.Content = "Отменить";
+            try
+            {
+                await InstallerDownload.OpenAsync(verifiedFile, update, request.Token);
+                updateNotice.IsVisible = false;
+            }
+            catch (OperationCanceledException) when (request.IsCancellationRequested) { }
+            catch (Exception error) when (error is InvalidDataException or FileNotFoundException or DirectoryNotFoundException)
+            {
+                verifiedFile = null;
+                install.IsVisible = false;
+                download.IsVisible = true;
+                browser.IsVisible = true;
+                hint.Text = "Скачанный файл изменился или был удалён. Загрузите его ещё раз.";
+            }
+            catch (Exception error) when (error is System.ComponentModel.Win32Exception or IOException or
+                                          UnauthorizedAccessException or System.Security.Cryptography.CryptographicException or NotSupportedException or InvalidOperationException)
+            {
+                hint.Text = "Не удалось открыть установщик. Можно скачать его в браузере.";
+                browser.IsVisible = true;
+            }
+            finally
+            {
+                transfer = null;
+                install.IsEnabled = true;
+                later.Content = "Позже";
+            }
+        };
+        browser.Click += async (_, _) =>
+        {
             try
             {
                 if (await Launcher.LaunchUriAsync(update.Installer))
@@ -186,10 +266,15 @@ public sealed class MainWindow : Window
                                           NotSupportedException or InvalidOperationException)
             { }
             hint.Text = "Не удалось открыть браузер. Проверьте браузер по умолчанию и попробуйте ещё раз.";
-            download.IsEnabled = true;
         };
-        later.Click += (_, _) => updateNotice.IsVisible = false;
+        later.Click += (_, _) =>
+        {
+            if (transfer != null) transfer.Cancel();
+            else updateNotice.IsVisible = false;
+        };
         buttons.Children.Add(download);
+        buttons.Children.Add(install);
+        buttons.Children.Add(browser);
         buttons.Children.Add(later);
         content.Children.Add(buttons);
         updateNotice.Child = content;
